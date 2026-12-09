@@ -60,4 +60,9 @@ export function getErrorMessage(error) {
   return `Erreur ${error.response.status}`
 }
 
+/** Erreurs de validation par champ renvoyees par le backend ({ champ: message }). */
+export function getFieldErrors(error) {
+  return error?.response?.data?.fieldErrors ?? {}
+}
+
 export default api

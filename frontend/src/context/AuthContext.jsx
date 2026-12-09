@@ -3,7 +3,7 @@ import { authService } from '../services/authService'
 import { setUnauthorizedHandler, tokenStorage } from '../services/api'
 import { isTokenExpired, parseJwt } from '../utils/jwt'
 
-const AuthContext = createContext(null)
+export const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)

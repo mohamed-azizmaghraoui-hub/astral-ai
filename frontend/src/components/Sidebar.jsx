@@ -6,11 +6,12 @@ import {
   Factory,
   LayoutDashboard,
   Package,
+  ShieldCheck,
   Warehouse,
   X,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import { AI_ROLES, PRODUCTION_ROLES } from '../config/roles'
+import { AI_ROLES, CAN, PRODUCTION_ROLES } from '../config/roles'
 
 // roles = null : visible par tous les utilisateurs connectés.
 const NAV_ITEMS = [
@@ -21,6 +22,7 @@ const NAV_ITEMS = [
   { to: '/production', label: 'Production', icon: Factory, roles: PRODUCTION_ROLES },
   { to: '/analytics', label: 'Analyses', icon: BarChart3, roles: null },
   { to: '/assistant', label: 'Assistant IA', icon: Bot, roles: AI_ROLES },
+  { to: '/admin', label: 'Administration', icon: ShieldCheck, roles: CAN.administer },
 ]
 
 export default function Sidebar({ open, onClose }) {

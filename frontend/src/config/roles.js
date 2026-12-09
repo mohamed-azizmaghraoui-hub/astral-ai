@@ -1,5 +1,5 @@
 // Roles et droits d'acces cote interface (miroir de la matrice de droits du backend, README section 3).
-// Le backend reste l'autorite : ces regles servent a masquer les menus et a eviter des appels inutiles.
+// Le backend reste l'autorite : ces regles servent a masquer les menus/boutons et a eviter des appels inutiles.
 export const ROLES = {
   ADMIN: 'ADMIN',
   STOCK_MANAGER: 'STOCK_MANAGER',
@@ -18,6 +18,13 @@ export const ROLE_BADGE_CLASSES = {
   PRODUCTION_MANAGER: 'bg-amber-100 text-amber-700',
 }
 
-// Production : ADMIN et PRODUCTION_MANAGER. Assistant IA : voir astral.ai.allowed-roles du backend.
 export const PRODUCTION_ROLES = [ROLES.ADMIN, ROLES.PRODUCTION_MANAGER]
+// Assistant IA : voir astral.ai.allowed-roles du backend (par defaut ADMIN et PRODUCTION_MANAGER).
 export const AI_ROLES = [ROLES.ADMIN, ROLES.PRODUCTION_MANAGER]
+
+export const CAN = {
+  editCatalog: [ROLES.ADMIN], // produits, matieres premieres, documents
+  moveStock: [ROLES.ADMIN, ROLES.STOCK_MANAGER], // mouvements et seuils
+  produce: PRODUCTION_ROLES, // ordres, lots, consommations
+  administer: [ROLES.ADMIN], // utilisateurs, journal d'audit
+}
