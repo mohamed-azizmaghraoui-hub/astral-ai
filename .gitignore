@@ -1,0 +1,13 @@
+.env
+target/
+*.class
+*.log
+.idea/
+.vscode/
+*.iml
+.venv/
+venv/
+__pycache__/
+node_modules/
+dist/
+Thumbs.db
