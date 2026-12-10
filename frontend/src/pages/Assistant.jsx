@@ -1,19 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Bot, MessageSquarePlus, RefreshCw, Send, User } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
 import { useAsync } from '../hooks/useAsync'
 import { getErrorMessage } from '../services/api'
 import { chatbotService } from '../services/chatbotService'
+import { SUGGESTIONS, WELCOME_MESSAGE, matchStaticReply, resolveAnswer, unavailableMessage } from '../config/staticReplies'
 import { fmtDateTime } from '../utils/format'
 import PageHeader from '../components/PageHeader'
 import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
-
-const SUGGESTIONS = [
-  'Quels produits sont sous le seuil minimum ?',
-  'Quelle est la production du mois dernier ?',
-  'Quelle matière première est la plus consommée ?',
-  'Résume la situation des stocks.',
-]
 
 function Message({ message, onRetry }) {
   const isUser = message.sender === 'USER'
@@ -30,8 +26,18 @@ function Message({ message, onRetry }) {
         >
           {message.content}
         </div>
+        {message.links?.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {message.links.map((l) => (
+              <Link key={l.to} to={l.to} className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100">
+                {l.label}
+              </Link>
+            ))}
+          </div>
+        )}
         <div className={`mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-400 ${isUser ? 'justify-end' : ''}`}>
           {message.sentAt && <span>{fmtDateTime(message.sentAt)}</span>}
+          {message.static && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-500">Réponse automatique</span>}
           {message.sources?.length > 0 && <span>Sources : {message.sources.join(', ')}</span>}
           {message.error && onRetry && (
             <button type="button" onClick={onRetry} className="font-medium text-indigo-600 hover:underline">
@@ -45,6 +51,7 @@ function Message({ message, onRetry }) {
 }
 
 export default function Assistant() {
+  const { user } = useAuth()
   const conversations = useAsync(() => chatbotService.conversations(), [])
   const health = useAsync(() => chatbotService.health(), [])
 
@@ -86,6 +93,26 @@ export default function Assistant() {
     const question = text.trim()
     if (!question || sending) return
     setInput('')
+
+    // Question simple (bonjour, aide, « comment… ») : réponse automatique, sans appeler le service IA.
+    const reply = matchStaticReply(question, user?.role)
+    if (reply) {
+      const now = new Date().toISOString()
+      setMessages((list) => [
+        ...list.filter((m) => !m.error),
+        { id: `u-${Date.now()}`, sender: 'USER', content: question, sentAt: now },
+        {
+          id: `s-${Date.now()}`,
+          sender: 'ASSISTANT',
+          content: resolveAnswer(reply, { username: user?.username, role: user?.role }),
+          links: reply.links,
+          static: true,
+          sentAt: now,
+        },
+      ])
+      return
+    }
+
     setLastQuestion(question)
     setMessages((list) => [
       ...list.filter((m) => !m.error), // un « Réessayer » remplace l'ancienne bulle d'erreur
@@ -102,13 +129,13 @@ export default function Assistant() {
       conversations.reload()
     } catch (err) {
       const status = err.response?.status
-      const content =
-        status === 503
-          ? "L'assistant n'est pas disponible pour le moment (service IA arrêté ou surchargé). Votre question est conservée : réessayez dans un instant."
-          : status === 403
-            ? "Votre rôle n'est pas autorisé à utiliser l'assistant."
-            : getErrorMessage(err)
-      setMessages((list) => [...list, { id: `e-${Date.now()}`, sender: 'ASSISTANT', content, error: true }])
+      const fallback = status === 503 ? unavailableMessage(user?.role) : null
+      const content = fallback
+        ? fallback.content
+        : status === 403
+          ? "Votre rôle n'est pas autorisé à utiliser l'assistant."
+          : getErrorMessage(err)
+      setMessages((list) => [...list, { id: `e-${Date.now()}`, sender: 'ASSISTANT', content, links: fallback?.links, error: true }])
     } finally {
       setSending(false)
     }
@@ -164,10 +191,9 @@ export default function Assistant() {
           <div className="flex-1 space-y-4 overflow-y-auto p-4" aria-live="polite" data-testid="chat-messages">
             {loadingConversation && <p className="text-center text-sm text-slate-400">Chargement de la conversation…</p>}
             {!loadingConversation && messages.length === 0 && (
-              <div className="mx-auto mt-8 max-w-md text-center">
-                <Bot className="mx-auto text-slate-300" size={40} />
-                <p className="mt-2 text-sm text-slate-500">Comment puis-je vous aider ?</p>
-                <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <div className="mx-auto mt-4 max-w-lg space-y-4">
+                <Message message={{ id: 'welcome', sender: 'ASSISTANT', content: WELCOME_MESSAGE, static: true }} />
+                <div className="flex flex-wrap justify-center gap-2">
                   {SUGGESTIONS.map((s) => (
                     <button key={s} type="button" onClick={() => send(s)} className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100">
                       {s}

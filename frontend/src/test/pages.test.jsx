@@ -362,12 +362,75 @@ describe('Production (J19-J20)', () => {
 })
 
 // ------------------------------------------------------------------------------------------------
-describe('Analyses', () => {
-  it('affiche les indicateurs de production et relance la requête avec le filtre de catégorie', async () => {
-    const user = userEvent.setup()
+describe('Analyses par rôle', () => {
+  const card = (title) => screen.getByText(title).closest('.rounded-xl')
+
+  it("responsable de stock : tableau de bord centré sur les stocks (sans données de production)", async () => {
     renderWithProviders(<Analytics />, { user: USERS.stock })
-    expect(await screen.findByText('Taux de réalisation')).toBeInTheDocument()
-    expect(screen.getByText(/83,3 %/)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Analyses des stocks' })).toBeInTheDocument()
+    expect(await screen.findByText('Articles suivis')).toBeInTheDocument()
+    expect(card('Articles suivis')).toHaveTextContent('4')
+    expect(card('Articles en alerte')).toHaveTextContent('2')
+    expect(card('Mouvements sur la période')).toHaveTextContent('2')
+    // articles à réapprovisionner : AST-AQU-SAT (85/100) et MP-PIG-001 (150/200)
+    const table = screen.getByText('Articles à réapprovisionner').closest('section')
+    expect(within(table).getByText('AST-AQU-SAT')).toBeInTheDocument()
+    expect(within(table).getByText('MP-PIG-001')).toBeInTheDocument()
+    expect(within(table).queryByText('AST-AQU-MAT')).not.toBeInTheDocument()
+    // pas d'indicateurs de production, aucun appel aux données de production
+    expect(screen.queryByText('Ordres en retard')).not.toBeInTheDocument()
+    expect(productionService.list).not.toHaveBeenCalled()
+    expect(analyticsService.production).not.toHaveBeenCalled()
+  })
+
+  it("responsable de production : tableau de bord centré sur la production (sans mouvements de stock)", async () => {
+    renderWithProviders(<Analytics />, { user: USERS.prod })
+    expect(await screen.findByRole('heading', { name: 'Analyses de production' })).toBeInTheDocument()
+    expect(await screen.findByText('Ordres en cours')).toBeInTheDocument()
+    expect(card('Ordres en cours')).toHaveTextContent('1')
+    expect(card('Ordres en retard')).toHaveTextContent('0')
+    expect(card('Taux de réalisation')).toHaveTextContent('83,3 %')
+    const watch = screen.getByText('Ordres à surveiller').closest('section')
+    expect(within(watch).getByText('AST-ORD-2026-007')).toBeInTheDocument()
+    expect(within(watch).getByText('AST-ORD-2026-008')).toBeInTheDocument()
+    expect(within(watch).queryByText('AST-ORD-2026-001')).not.toBeInTheDocument() // terminé : pas à surveiller
+    expect(within(screen.getByText('Matières premières en alerte').closest('section')).getByText('MP-PIG-001')).toBeInTheDocument()
+    expect(screen.queryByText('Articles à réapprovisionner')).not.toBeInTheDocument()
+    expect(stockService.movements).not.toHaveBeenCalled()
+  })
+
+  it('signale les ordres en retard', async () => {
+    productionService.list.mockResolvedValue([{ ...orders[0], endDate: '2026-01-01' }, orders[1]])
+    renderWithProviders(<Analytics />, { user: USERS.prod })
+    await screen.findByText('Ordres en retard')
+    expect(card('Ordres en retard')).toHaveTextContent('1')
+    expect(await screen.findByText('En retard')).toBeInTheDocument()
+  })
+
+  it('un changement de période relance les calculs avec les nouvelles dates', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<Analytics />, { user: USERS.prod })
+    await screen.findByText('Ordres en cours')
+    const first = analyticsService.production.mock.calls.at(-1)[0]
+    await user.click(screen.getByRole('button', { name: '12 mois' }))
+    await waitFor(() => expect(analyticsService.production.mock.calls.at(-1)[0].from < first.from).toBe(true))
+  })
+
+  it("administrateur : trois onglets (vue d'ensemble, stocks, production)", async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<Analytics />, { user: USERS.admin })
+    expect(await screen.findByRole('heading', { name: 'Analyses' })).toBeInTheDocument()
+    expect(await screen.findByText('Taux de réalisation')).toBeInTheDocument() // vue d'ensemble
+    await user.click(screen.getByRole('tab', { name: 'Stocks' }))
+    expect(await screen.findByText('Articles à réapprovisionner')).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'Production' }))
+    expect(await screen.findByText('Ordres à surveiller')).toBeInTheDocument()
+  })
+
+  it("vue d'ensemble de l'administrateur : le filtre de catégorie relance la requête", async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<Analytics />, { user: USERS.admin })
+    await screen.findByText('Taux de réalisation')
     await user.selectOptions(screen.getByLabelText(/catégorie de produit/i), 'Peinture intérieure')
     await waitFor(() => expect(analyticsService.production).toHaveBeenLastCalledWith(expect.objectContaining({ category: 'Peinture intérieure' })))
   })
@@ -409,13 +472,70 @@ describe('Assistant IA (J35)', () => {
       .mockRejectedValueOnce(apiError(503, "Le service d'assistance IA est momentanément indisponible"))
       .mockResolvedValueOnce({ conversationId: 5, messageId: 11, answer: 'Enfin une réponse', intent: null, sources: [], answeredAt: '2026-12-07T12:00:00' })
     renderWithProviders(<Assistant />, { user: USERS.prod })
-    await user.type(await screen.findByLabelText(/votre question/i), 'Bonjour')
+    await user.type(await screen.findByLabelText(/votre question/i), 'Quelle est la production de novembre ?')
     await user.click(screen.getByRole('button', { name: /envoyer/i }))
     expect(await screen.findByText(/n'est pas disponible pour le moment/i)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /réessayer/i }))
     expect(await screen.findByText('Enfin une réponse')).toBeInTheDocument()
     expect(screen.queryByText(/n'est pas disponible pour le moment/i)).not.toBeInTheDocument()
     expect(chatbotService.ask).toHaveBeenCalledTimes(2)
+  })
+
+  it("affiche le message de bienvenue et les suggestions au début d'une conversation", async () => {
+    renderWithProviders(<Assistant />, { user: USERS.prod })
+    expect(await screen.findByText(/Je suis l'assistant Astral AI/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Que peux-tu faire ?' })).toBeInTheDocument()
+    expect(screen.getAllByText('Réponse automatique').length).toBeGreaterThan(0)
+  })
+
+  it("répond « Bonjour » par un message statique, sans appeler le service IA", async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<Assistant />, { user: USERS.prod })
+    await user.type(await screen.findByLabelText(/votre question/i), 'Bonjour !')
+    await user.click(screen.getByRole('button', { name: /envoyer/i }))
+    const messages = screen.getByTestId('chat-messages')
+    expect(await within(messages).findByText(/Bonjour production_manager/)).toBeInTheDocument()
+    expect(within(messages).getAllByText('Réponse automatique').length).toBeGreaterThan(0)
+    expect(chatbotService.ask).not.toHaveBeenCalled()
+  })
+
+  it("une suggestion statique (« Que peux-tu faire ? ») répond immédiatement", async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<Assistant />, { user: USERS.admin })
+    await user.click(await screen.findByRole('button', { name: 'Que peux-tu faire ?' }))
+    expect(await screen.findByText(/Je peux répondre à des questions comme/)).toBeInTheDocument()
+    expect(chatbotService.ask).not.toHaveBeenCalled()
+  })
+
+  it("« comment enregistrer un mouvement » : réponse par rôle avec un lien vers la page", async () => {
+    const user = userEvent.setup()
+    renderWithProviders(<Assistant />, { user: USERS.admin })
+    await user.type(await screen.findByLabelText(/votre question/i), 'Comment enregistrer un mouvement de stock ?')
+    await user.click(screen.getByRole('button', { name: /envoyer/i }))
+    expect(await screen.findByText(/Nouveau mouvement/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ouvrir les stocks' })).toHaveAttribute('href', '/stocks')
+    expect(chatbotService.ask).not.toHaveBeenCalled()
+  })
+
+  it("une vraie question de données est toujours envoyée au service IA", async () => {
+    const user = userEvent.setup()
+    chatbotService.ask.mockResolvedValue({ conversationId: 5, messageId: 1, answer: 'Réponse IA', intent: null, sources: [], answeredAt: '2026-12-07T12:00:00' })
+    renderWithProviders(<Assistant />, { user: USERS.prod })
+    await user.type(await screen.findByLabelText(/votre question/i), 'Quels produits sont sous le seuil minimum ?')
+    await user.click(screen.getByRole('button', { name: /envoyer/i }))
+    expect(await screen.findByText('Réponse IA')).toBeInTheDocument()
+    expect(chatbotService.ask).toHaveBeenCalledTimes(1)
+  })
+
+  it("service IA indisponible : le message de repli propose des liens vers les pages", async () => {
+    const user = userEvent.setup()
+    chatbotService.ask.mockRejectedValue(apiError(503, 'indisponible'))
+    renderWithProviders(<Assistant />, { user: USERS.prod })
+    await user.type(await screen.findByLabelText(/votre question/i), 'Quels produits sont sous le seuil ?')
+    await user.click(screen.getByRole('button', { name: /envoyer/i }))
+    expect(await screen.findByText(/n'est pas disponible pour le moment/i)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Stocks' })).toHaveAttribute('href', '/stocks')
+    expect(screen.getByRole('link', { name: 'Production' })).toHaveAttribute('href', '/production')
   })
 
   it("signale un service IA hors ligne et recharge l'historique d'une conversation", async () => {
